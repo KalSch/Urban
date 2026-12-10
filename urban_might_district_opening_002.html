@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Urban Might · The District Opening</title>
+<style>
+:root{color-scheme:dark;--bg:#12191a;--panel:#1a2424;--border:#334544;--text:#f2ebdc;--muted:#bacac3;--gold:#ffd38b;--foot:#273532}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:clamp(10px,2vw,24px)}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding:0 0 12px;gap:12px}
+h1,h2,p{margin:0} h1{font-size:clamp(24px,4vw,38px);font-weight:800;letter-spacing:.02em}
+h2{font-size:18px} .subtitle{color:var(--gold);font-size:14px} #hud{color:var(--muted);text-align:right}
+#setup{max-width:460px;margin:36px auto;background:var(--panel);border:1px solid var(--border);padding:22px;border-radius:14px}
+#setup label{display:block;margin:15px 0 5px}
+input,select,button{font:inherit;color:var(--text);background:#243333;border:1px solid #4d625d;border-radius:7px;padding:8px}
+input,select{width:100%;min-height:42px}
+button{min-height:44px;cursor:pointer;touch-action:manipulation} button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.primary{background:#e0b479;border-color:#e0b479;color:#20211c;font-weight:750}
+#begin{margin-top:18px;width:100%}
+#play{display:grid;grid-template-columns:minmax(300px,2.2fr) minmax(215px,1fr);gap:12px;margin-top:12px}
+[hidden]{display:none!important}
+#world{min-width:0;align-self:start}
+canvas{display:block;width:100%;background:#2a3b40;border:1px solid var(--border);border-radius:10px;touch-action:none}
+#deliveryGuide{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:6px 10px;margin-bottom:6px;font-size:13px}
+#deliveryRoutes{display:flex;flex-wrap:wrap;gap:4px 14px}
+#deliveryHint{color:var(--muted);font-size:12px}
+#deliveryGuide [data-timing="on-time"]{color:#addec0}
+#deliveryGuide [data-timing="tight"]{color:var(--gold)}
+#deliveryGuide [data-timing="late"]{color:#ffaf9e}
+#world:has(#deliveryGuide:not([hidden])) canvas{--map-chrome:222px}
+#movement{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0}
+#pad{display:grid;grid-template-columns:repeat(3,46px);gap:3px;touch-action:none}
+#pad button{font-size:22px;padding:0;user-select:none}
+#pad button:first-child{grid-column:2} #pad button:nth-child(2){grid-column:1}
+#travel{max-width:210px;color:var(--muted);font-size:13px;text-align:right}
+aside{min-width:0;align-self:start;display:grid;gap:8px}
+.box{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:10px;display:grid;gap:6px}
+#actions{display:grid;gap:5px} #actions button{text-align:left}
+#status{color:var(--muted);min-height:2.3em;font-size:13px}
+#contract{color:var(--gold)}
+#inventory,#ledger{padding-left:17px;margin:3px 0;color:var(--muted);font-size:13px}
+#ledger li{margin-bottom:4px} summary{cursor:pointer;color:var(--gold)}
+footer{display:flex;gap:6px;flex-wrap:wrap} footer button{font-size:13px}
+@media(max-width:590px) and (orientation:portrait){#play{display:flex;flex-direction:column}header{align-items:flex-start}#world{width:100%}}
+@media(orientation:landscape) and (max-height:540px){main{padding:6px 10px}header{padding-bottom:5px}h1{font-size:22px}#play{margin-top:6px;gap:8px;grid-template-columns:minmax(280px,1.7fr) minmax(215px,1fr)}canvas{width:min(100%,calc((100dvh - var(--map-chrome,154px)) * 1.744));height:auto}#movement{padding:4px 0}.box{padding:7px}aside{gap:5px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Urban Might</h1><p class="subtitle">The District Opening · 002</p></div><p id="hud"></p></header>
+<form id="setup">
+  <h2>Create your character</h2>
+  <label for="characterName">Name</label><input id="characterName" maxlength="24" required value="Newcomer" autocomplete="off">
+  <label for="characterRace">Ancestry</label><select id="characterRace"><option>Human</option><option>Elf</option><option>Dwarf</option><option>Orc</option><option>Halfling</option><option>Gnome</option><option>Dragonkin</option><option>Goblin</option><option>Giantkin</option><option>Troll</option><option>Synth</option></select>
+  <button class="primary" id="begin">Enter the market district</button>
+</form>
+<section id="play" hidden aria-label="District game">
+  <div id="world">
+    <section id="deliveryGuide" hidden aria-label="Bronze delivery guidance">
+      <strong id="deliveryDeadline"></strong>
+      <div id="deliveryRoutes"><span id="walkEstimate"></span><span id="tramEstimate"></span></div>
+      <p id="deliveryHint"></p>
+    </section>
+    <canvas id="map" width="750" height="430" aria-label="Top-down district map"></canvas>
+    <div id="movement">
+      <div id="pad" aria-label="Directional controls">
+        <button type="button" data-direction="up" aria-label="Up">↑</button>
+        <button type="button" data-direction="left" aria-label="Left">←</button>
+        <button type="button" data-direction="down" aria-label="Down">↓</button>
+        <button type="button" data-direction="right" aria-label="Right">→</button>
+      </div>
+      <p id="travel">Tap the map or use the directional controls.</p>
+    </div>
+  </div>
+  <aside>
+    <section class="box"><h2 id="place"></h2><p id="contract"></p><button id="pause" class="primary">Resume</button><div id="actions"></div><p id="status" role="status"></p></section>
+    <details class="box"><summary>Satchel and cargo</summary><ul id="inventory"></ul></details>
+    <details class="box"><summary>District journal</summary><ol id="ledger"></ol></details>
+    <footer><button id="export">Export run</button><button id="restart">New character</button></footer>
+  </aside>
+</section>
+</main>
+<script>
+const componentKinds=[['Blade','forging',.65],['Gear','machining',.72],['Shaft','carving',Math.PI/4],['Armor plate','forming',1],['Garment panel','cutting',1],['Crystal core','grinding',.65],['Clasp','forming',.65]];
+const fields=[
+[['length',30],['width',5],['thickness',.5],['profileFactor',.65]],
+[['diameter',10],['thickness',1],['bore',2],['teeth',20],['toothFill',.72]],
+[['length',30],['diameter',5],['wallThickness',0]],
+[['length',30],['width',10],['thickness',.5],['curvatureRise',0]],
+[['length',30],['width',10],['thickness',.1],['shapeFactor',1]],
+[['length',5],['width',3],['thickness',2],['shapeFactor',.65]],
+[['length',4],['width',2],['thickness',.2],['shapeFactor',.65]]];
+function geometry(k,d){if(!fields[k]||fields[k].some(([n])=>!Number.isFinite(d[n])||d[n]<0))throw Error('Invalid geometry');let L=d.length||d.diameter,w=d.width||d.diameter,t=d.thickness,A,I,J=null,V,section='idealized';if(!(L>0&&w>0))throw Error('Positive dimensions required');if(k===2){let D=d.diameter,h=d.wallThickness;if(h>D/2)throw Error('Wall exceeds radius');let inner=h===0?0:D-2*h;A=Math.PI*(D**2-inner**2)/4;I=Math.PI*(D**4-inner**4)/64;J=2*I;V=A*L;section='circular';}else if(k===1){if(!(t>0&&d.bore<w&&d.teeth>=3&&Number.isInteger(d.teeth)&&d.toothFill>0&&d.toothFill<=1))throw Error('Invalid gear geometry');A=Math.PI*(w*w-d.bore*d.bore)/4*d.toothFill;V=A*t;I=null;section='gear blank estimate';}else{let f=d.profileFactor??d.shapeFactor??1;if(!(t>0&&f>0&&f<=1))throw Error('Invalid thickness or shape factor');if(k===3&&d.curvatureRise!==0)throw Error('Curved plate geometry not yet supported; use zero rise');V=L*w*t*f;A=w*t*f;I=w*t**3/12*f;section=f===1?'rectangular':'effective rectangular estimate';}return {length:L,volume:V,area:A,I,J,section,outerFiber:k===2?w/2:t/2};}
+function structural(r,g){let S=r.strength;return {tensionIndex:S*g.area,compressionIndex:S*g.area,bendingIndex:g.I===null?null:S*g.I/g.outerFiber,torsionIndex:g.J===null?null:S*g.J/g.outerFiber,shearIndex:null,impactIndex:null,fatigueIndex:null,note:'Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null.'};}
+function componentCalc(r,k,d,skill,loss,recovery,tol,stock,options=null){if(![skill,loss,recovery,tol,stock].every(Number.isFinite)||tol<=0||skill<0||skill>100||loss<0||loss>=100||recovery<0||recovery>100||!(r.density>0)||r.strength==null)throw Error('Invalid settings or structural material');let kind=componentKinds[k], intended={...d}, targetGeometry=geometry(k,d), execution=null;
+if(options){let {equipment,workability,seed}=options;if(![equipment,workability,seed].every(Number.isFinite)||equipment<0||equipment>100||workability<0||workability>100)throw Error('Invalid execution settings');let state=seed>>>0;const random=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296};let complexity=[.8,.95,.45,.35,.25,.75,.55][k];let capability=(.55*skill+.3*equipment+.15*workability)/100;let amplitude=(.02+1.8*(1-capability))*(1+complexity);d={...d};let deviations={};for(let [n] of fields[k]){if(['teeth','profileFactor','shapeFactor','toothFill','curvatureRise'].includes(n)||d[n]===0)continue;let delta=(random()*2-1)*Math.min(amplitude,d[n]*2);d[n]+=delta/10;deviations[n]=delta;}let invalid=false;try{geometry(k,d)}catch(e){invalid=true}if(invalid)throw Error('Execution produced unsupported geometry; no stock committed in this diagnostic');execution={equipment,workability,seed,complexity,capability,amplitudeMm:amplitude,deviationsMm:deviations};}
+let g=geometry(k,d),volume=g.volume,l=g.length;let mass=volume*r.density/1000,input=mass/(1-loss/100);if(input>stock+1e-9)throw Error('Insufficient available material');let scrap=input-mass, recovered=scrap*recovery/100;let error=execution?Math.max(0,...Object.values(execution.deviationsMm).map(Math.abs)):(1-skill/100)*1.5+.02;let I=g.I;return {name:kind[0],process:kind[1],source:r.id,engineVersion:'0.2.6.8',dimensions:d,intendedDimensions:intended,actualDimensions:d,targetGeometry,execution,assessment:error<=tol?"Within dimensional tolerance":"Outside dimensional tolerance; suitability requires assessment",recoveryRecord:{form:["metal offcuts / scale mixture","machining chips","carving offcuts","forming scrap","textile offcuts","grinding residue","forming scrap"][k],mass:recovered,source:r.id,condition:null,retainedProperties:null,reusable:false,note:"Diagnostic recovery estimate; not yet credited to inventory"},materialPropertyStatus:{hardness:r.hardness??null,toughness:r.toughness??null,elasticModulus:r.elasticModulus??null,plasticDeformation:r.plasticDeformation??null,workability:r.workability??null,directionalStrength:r.directionalStrength??null,impactResistance:r.impactResistance??null,fatigue:r.fatigue??null,wear:r.wear??null,thermalResistance:r.thermalResistance??null,arcaneResistance:r.arcaneResistance??null},geometry:g,structural:structural(r,g),volumeCm3:volume,mass,input,recovered,waste:scrap-recovered,density:r.density,properties:{strength:r.strength,flexibility:r.flexibility,healing:r.healing,poison:r.poison,stability:r.stability},defects:r.defects,condition:100,dimensionErrorMm:error,toleranceMm:tol,withinTolerance:error<=tol,sectionMomentCm4:I,relativeStructuralIndex:I===null?null:r.strength*I/g.length,ledger:r.ledger.filter(p=>p.product>0).map(p=>({id:p.id,input:input*p.product/r.product,product:mass*p.product/r.product,recovered:recovered*p.product/r.product,waste:(scrap-recovered)*p.product/r.product}))}}
+
+const bronzeBatch={"name":"Bronze","input":235,"product":227.95,"volume":26.540468658393586,"density":8.588770715919871,"compatibility":89.07107288365776,"scores":[88.76143051154368,90,93.76143051154368,83.76143051154368,null,null],"critical":false,"execution":0.9,"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"raw":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null},"defects":0.024999999999999994,"stability":97.25,"concentration":0,"amplification":0,"outcome":"Successful","ledger":[{"id":"Copper","input":190,"product":184.29999999999998,"recovered":0,"waste":5.700000000000017,"byproduct":0,"byproductName":null,"density":8.96},{"id":"Tin","input":45,"product":43.65,"recovered":0,"waste":1.3500000000000014,"byproduct":0,"byproductName":null,"density":7.31}],"genealogy":{"parent":null,"inputs":["Copper","Tin"]},"compositionDeviation":0.0914893617021277,"objective":"strength target not met","key":"strength","stage":null,"recognition":null,"physicalFailure":null,"response":null,"seed":1,"method":"remelt","base":50,"skill":80,"loss":3,"selective":false,"parentId":null,"id":"1796171696911-23","scenario":0,"engineVersion":"0.2.6.4","research":{"schema":1,"researcher":"","intent":"routine","hypothesis":"","objective":null,"prior":null,"assessment":"Not specified"}};
+'use strict';
+const $=id=>document.getElementById(id);
+const field=$('map'),gfx=field.getContext('2d'),width=750,height=430,roadY=252;
+const recoveryCheckpoint={"schema":1,"character":{"name":"Newcomer","race":"Dragonkin"},"time":154.080333333341,"place":"market","x":627.0386111767526,"y":254.80627675660315,"coins":10,"satchel":{"equipped":true,"open":false},"cargo":[],"journal":[{"action":"character-created","time":0,"text":"You arrived in the market district. Work is posted at the workshop."},{"action":"satchel-equipped","time":13.456999999999947,"text":"You equipped your satchel."},{"action":"market-work-filled","time":26.006999999999387,"text":"A market worker made the stall\u2019s replacement clasp.","actor":"staff","part":"market-clasp"},{"action":"market-opened","time":30.006999999999174,"text":"The stall opened with its repaired latch."},{"action":"district-crossed","time":31.106999999999115,"text":"You walked to Tram yard.","place":"yard"},{"action":"market-sale","time":32.00699999999907,"text":"A market customer bought a parcel.","sale":1},{"action":"tram-repaired","time":46.009000000000164,"text":"The yard crew fitted a supplier\u2019s pivot and restored tram service.","actor":"crew","part":"tram-pivot","source":"supplier-bronze"},{"action":"shift-order","time":46.009000000000164,"text":"Foundry Works needs two gears for the next shift.","quantity":2},{"action":"district-crossed","time":47.7090000000003,"text":"You walked to Pedestrian link.","place":"path"},{"action":"tram-departed","time":51.009000000000576,"text":"A tram departed for Foundry Square.","departure":1},{"action":"market-sale","time":54.00900000000083,"text":"A market customer bought a parcel.","sale":2},{"action":"district-crossed","time":54.14200000000084,"text":"You walked to Foundry Square.","place":"foundry"},{"action":"gear-finished","time":63.91100000000167,"text":"Your bronze gear passed inspection.","order":"shift","maker":"player","item":"shift-gear-1","stock":0.08505331670678509},{"action":"shift-cover-paid","time":63.91100000000167,"text":"You covered the gear order and earned 2 coins.","coins":2},{"action":"tram-departed","time":65.01000000000161,"text":"A tram departed for Foundry Square.","departure":2},{"action":"market-sale","time":76.011000000001,"text":"A market customer bought a parcel.","sale":3},{"action":"commute-chosen","time":76.011000000001,"text":"The mechanic walked. They had no tram fare.","method":"walk","due":87.40900000000016},{"action":"tram-departed","time":79.01900000000083,"text":"A tram departed for Foundry Square.","departure":3},{"action":"gear-finished","time":88.42000000000036,"text":"Foundry Works cut a bronze gear.","order":"shift","maker":"clerk","item":"shift-gear-2","stock":0.05010663341357018},{"action":"shift-arrival","time":90.78600000000023,"text":"The mechanic arrived after the shift bell.","method":"walk","arrival":90.78600000000023,"due":87.40900000000016},{"action":"tram-departed","time":93.0200000000001,"text":"A tram departed for Foundry Square.","departure":4},{"action":"order-collected","time":96.01999999999992,"text":"The customer collected the order on time.","order":"shift","items":["shift-gear-1","shift-gear-2"],"cost":2},{"action":"market-sale","time":98.01999999999981,"text":"A market customer bought a parcel.","sale":4},{"action":"repeat-ordered","time":99.02099999999975,"text":"The foreman remembers your gear and offers another commission."},{"action":"gear-finished","time":101.13799999999964,"text":"Your bronze gear passed inspection.","order":"repeat","maker":"player","item":"repeat-gear-1","stock":0.015159950120355273},{"action":"repeat-paid","time":101.13799999999964,"text":"The foreman paid you 3 coins for the repeat gear.","coins":3},{"action":"tram-departed","time":107.0209999999993,"text":"A tram departed for Foundry Square.","departure":5},{"action":"market-sale","time":120.00799999999865,"text":"A market customer bought a parcel.","sale":5},{"action":"tram-departed","time":121.0239999999986,"text":"A tram departed for Foundry Square.","departure":6},{"action":"order-collected","time":131.02499999999716,"text":"The customer collected the order on time.","order":"repeat","items":["repeat-gear-1"],"cost":3},{"action":"shortage-posted","time":134.02599999999615,"text":"A three-gear order arrived. The Parts Depot reserved a batch of bronze for Foundry Works.","quantity":3,"stock":0.015159950120355273,"required":0.10484004987964474},{"action":"tram-departed","time":135.0259999999958,"text":"A tram departed for Foundry Square.","departure":7},{"action":"market-sale","time":142.0136666666645,"text":"A market customer bought a parcel.","sale":6},{"action":"district-crossed","time":142.06366666666455,"text":"You walked to Pedestrian link.","place":"path"},{"action":"district-crossed","time":147.5970000000023,"text":"You walked to Tram yard.","place":"yard"},{"action":"tram-departed","time":149.01366666667008,"text":"A tram departed for Foundry Square.","departure":8},{"action":"district-crossed","time":153.09700000000666,"text":"You walked to Market district.","place":"market"}],"market":{"order":"staff","clasp":{"name":"Clasp","process":"forming","source":"market-bronze","engineVersion":"0.2.6.8","dimensions":{"length":4,"width":2,"thickness":0.7,"shapeFactor":0.65},"intendedDimensions":{"length":4,"width":2,"thickness":0.7,"shapeFactor":0.65},"actualDimensions":{"length":4,"width":2,"thickness":0.7,"shapeFactor":0.65},"targetGeometry":{"length":4,"volume":3.6399999999999997,"area":0.9099999999999999,"I":0.03715833333333332,"J":null,"section":"effective rectangular estimate","outerFiber":0.35},"execution":null,"assessment":"Within dimensional tolerance","recoveryRecord":{"form":"forming scrap","mass":0.0005801404714505867,"source":"market-bronze","condition":null,"retainedProperties":null,"reusable":false,"note":"Diagnostic recovery estimate; not yet credited to inventory"},"materialPropertyStatus":{"hardness":null,"toughness":null,"elasticModulus":null,"plasticDeformation":null,"workability":null,"directionalStrength":null,"impactResistance":null,"fatigue":null,"wear":null,"thermalResistance":null,"arcaneResistance":null},"geometry":{"length":4,"volume":3.6399999999999997,"area":0.9099999999999999,"I":0.03715833333333332,"J":null,"section":"effective rectangular estimate","outerFiber":0.35},"structural":{"tensionIndex":52.320103872864806,"compressionIndex":52.320103872864806,"bendingIndex":6.104012118500893,"torsionIndex":null,"shearIndex":null,"impactIndex":null,"fatigueIndex":null,"note":"Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null."},"volumeCm3":3.6399999999999997,"mass":0.031263125405948326,"input":0.032230026191699304,"recovered":0.0005801404714505867,"waste":0.00038676031430039115,"density":8.588770715919871,"properties":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"stability":97.25},"defects":0.024999999999999994,"condition":100,"dimensionErrorMm":0.31999999999999995,"toleranceMm":0.5,"withinTolerance":true,"sectionMomentCm4":0.03715833333333332,"relativeStructuralIndex":0.5341010603688281,"ledger":[{"id":"Copper","input":0.026058319048607947,"product":0.02527656947714971,"recovered":0.00046904974287494247,"waste":0.00031269982858329496},{"id":"Tin","input":0.006171707143091356,"product":0.0059865559287986155,"recovered":0.00011109072857564427,"waste":7.406048571709617e-05}],"id":"market-clasp"},"sale":true,"nextSale":164,"sales":6},"transit":{"repairedAt":46.009000000000164,"repairBy":"crew","pivot":{"name":"Armor plate","process":"forming","source":"supplier-bronze","engineVersion":"0.2.6.8","dimensions":{"length":5,"width":4,"thickness":0.3,"curvatureRise":0},"intendedDimensions":{"length":5,"width":4,"thickness":0.3,"curvatureRise":0},"actualDimensions":{"length":5,"width":4,"thickness":0.3,"curvatureRise":0},"targetGeometry":{"length":5,"volume":6,"area":1.2,"I":0.009,"J":null,"section":"rectangular","outerFiber":0.15},"execution":null,"assessment":"Within dimensional tolerance","recoveryRecord":{"form":"forming scrap","mass":0.000956275502391081,"source":"supplier-bronze","condition":null,"retainedProperties":null,"reusable":false,"note":"Diagnostic recovery estimate; not yet credited to inventory"},"materialPropertyStatus":{"hardness":null,"toughness":null,"elasticModulus":null,"plasticDeformation":null,"workability":null,"directionalStrength":null,"impactResistance":null,"fatigue":null,"wear":null,"thermalResistance":null,"arcaneResistance":null},"geometry":{"length":5,"volume":6,"area":1.2,"I":0.009,"J":null,"section":"rectangular","outerFiber":0.15},"structural":{"tensionIndex":68.99354356861294,"compressionIndex":68.99354356861294,"bendingIndex":3.4496771784306466,"torsionIndex":null,"shearIndex":null,"impactIndex":null,"fatigueIndex":null,"note":"Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null."},"volumeCm3":6,"mass":0.051532624295519226,"input":0.05312641679950436,"recovered":0.000956275502391081,"waste":0.000637517001594054,"density":8.588770715919871,"properties":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"stability":97.25},"defects":0.024999999999999994,"condition":100,"dimensionErrorMm":0.31999999999999995,"toleranceMm":0.5,"withinTolerance":true,"sectionMomentCm4":0.009,"relativeStructuralIndex":0.10349031535291939,"ledger":[{"id":"Copper","input":0.04295327315704608,"product":0.04166467496233469,"recovered":0.0007731589168268315,"waste":0.0005154392778845543},{"id":"Tin","input":0.010173143642458282,"product":0.009867949333184533,"recovered":0.00018311658556424955,"waste":0.0001220777237094997}],"id":"tram-pivot"},"queue":null,"ride":null,"fares":0,"departures":8},"foundry":{"stock":0.015159950120355273,"orders":[{"kind":"shift","opened":46.009000000000164,"cutoff":76.00900000000016,"pickup":96.00900000000016,"quantity":2,"gears":[{"name":"Gear","process":"machining","source":"foundry-bronze","engineVersion":"0.2.6.8","dimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"intendedDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"actualDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"targetGeometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"execution":null,"assessment":"Within dimensional tolerance","recoveryRecord":{"form":"machining chips","mass":0.0006290402992778679,"source":"foundry-bronze","condition":null,"retainedProperties":null,"reusable":false,"note":"Diagnostic recovery estimate; not yet credited to inventory"},"materialPropertyStatus":{"hardness":null,"toughness":null,"elasticModulus":null,"plasticDeformation":null,"workability":null,"directionalStrength":null,"impactResistance":null,"fatigue":null,"wear":null,"thermalResistance":null,"arcaneResistance":null},"geometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"structural":{"tensionIndex":504.2679667815853,"compressionIndex":504.2679667815853,"bendingIndex":null,"torsionIndex":null,"shearIndex":null,"impactIndex":null,"fatigueIndex":null,"note":"Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null."},"volumeCm3":3.9468142666313923,"mass":0.03389828279441846,"input":0.03494668329321491,"recovered":0.0006290402992778679,"waste":0.00041936019951857866,"density":8.588770715919871,"properties":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"stability":97.25},"defects":0.024999999999999994,"condition":100,"dimensionErrorMm":0.31999999999999995,"toleranceMm":0.5,"withinTolerance":true,"sectionMomentCm4":null,"relativeStructuralIndex":null,"ledger":[{"id":"Copper","input":0.02825476521579078,"product":0.027407122259317053,"recovered":0.0005085857738842336,"waste":0.00033905718258948913},{"id":"Tin","input":0.006691918077424132,"product":0.006491160535101408,"recovered":0.00012045452539363427,"waste":8.030301692908954e-05}],"id":"shift-gear-1","maker":"player","location":"customer"},{"name":"Gear","process":"machining","source":"foundry-bronze","engineVersion":"0.2.6.8","dimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"intendedDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"actualDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"targetGeometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"execution":null,"assessment":"Within dimensional tolerance","recoveryRecord":{"form":"machining chips","mass":0.0006290402992778679,"source":"foundry-bronze","condition":null,"retainedProperties":null,"reusable":false,"note":"Diagnostic recovery estimate; not yet credited to inventory"},"materialPropertyStatus":{"hardness":null,"toughness":null,"elasticModulus":null,"plasticDeformation":null,"workability":null,"directionalStrength":null,"impactResistance":null,"fatigue":null,"wear":null,"thermalResistance":null,"arcaneResistance":null},"geometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"structural":{"tensionIndex":504.2679667815853,"compressionIndex":504.2679667815853,"bendingIndex":null,"torsionIndex":null,"shearIndex":null,"impactIndex":null,"fatigueIndex":null,"note":"Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null."},"volumeCm3":3.9468142666313923,"mass":0.03389828279441846,"input":0.03494668329321491,"recovered":0.0006290402992778679,"waste":0.00041936019951857866,"density":8.588770715919871,"properties":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"stability":97.25},"defects":0.024999999999999994,"condition":100,"dimensionErrorMm":0.31999999999999995,"toleranceMm":0.5,"withinTolerance":true,"sectionMomentCm4":null,"relativeStructuralIndex":null,"ledger":[{"id":"Copper","input":0.02825476521579078,"product":0.027407122259317053,"recovered":0.0005085857738842336,"waste":0.00033905718258948913},{"id":"Tin","input":0.006691918077424132,"product":0.006491160535101408,"recovered":0.00012045452539363427,"waste":8.030301692908954e-05}],"id":"shift-gear-2","maker":"clerk","location":"customer"}],"assignment":"player","source":null,"supplierAt":null,"collected":96.01999999999992,"missed":false,"inspected":false,"cost":2,"stockAtOpen":0.12},{"kind":"repeat","opened":99.02099999999975,"cutoff":122.02099999999975,"pickup":131.02099999999973,"quantity":1,"gears":[{"name":"Gear","process":"machining","source":"foundry-bronze","engineVersion":"0.2.6.8","dimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"intendedDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"actualDimensions":{"diameter":4,"thickness":0.45,"bore":0.7,"teeth":10,"toothFill":0.72},"targetGeometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"execution":null,"assessment":"Within dimensional tolerance","recoveryRecord":{"form":"machining chips","mass":0.0006290402992778679,"source":"foundry-bronze","condition":null,"retainedProperties":null,"reusable":false,"note":"Diagnostic recovery estimate; not yet credited to inventory"},"materialPropertyStatus":{"hardness":null,"toughness":null,"elasticModulus":null,"plasticDeformation":null,"workability":null,"directionalStrength":null,"impactResistance":null,"fatigue":null,"wear":null,"thermalResistance":null,"arcaneResistance":null},"geometry":{"length":4,"volume":3.9468142666313923,"area":8.770698370291983,"I":null,"J":null,"section":"gear blank estimate","outerFiber":0.225},"structural":{"tensionIndex":504.2679667815853,"compressionIndex":504.2679667815853,"bendingIndex":null,"torsionIndex":null,"shearIndex":null,"impactIndex":null,"fatigueIndex":null,"note":"Relative proxies only; compression excludes buckling. Missing material properties and unsupported geometry remain null."},"volumeCm3":3.9468142666313923,"mass":0.03389828279441846,"input":0.03494668329321491,"recovered":0.0006290402992778679,"waste":0.00041936019951857866,"density":8.588770715919871,"properties":{"strength":57.49461964051078,"flexibility":88.09500672656537,"healing":null,"poison":null,"stability":97.25},"defects":0.024999999999999994,"condition":100,"dimensionErrorMm":0.31999999999999995,"toleranceMm":0.5,"withinTolerance":true,"sectionMomentCm4":null,"relativeStructuralIndex":null,"ledger":[{"id":"Copper","input":0.02825476521579078,"product":0.027407122259317053,"recovered":0.0005085857738842336,"waste":0.00033905718258948913},{"id":"Tin","input":0.006691918077424132,"product":0.006491160535101408,"recovered":0.00012045452539363427,"waste":8.030301692908954e-05}],"id":"repeat-gear-1","maker":"player","location":"customer"}],"assignment":"player","source":null,"supplierAt":null,"collected":131.02499999999716,"missed":false,"inspected":false,"cost":3,"stockAtOpen":0.05010663341357018},{"kind":"shortage","opened":134.02599999999615,"cutoff":198.02599999999615,"pickup":210.02599999999615,"quantity":3,"gears":[],"assignment":null,"source":null,"supplierAt":null,"collected":null,"missed":false,"inspected":false,"cost":0,"stockAtOpen":0.015159950120355273}],"shift":{"departure":79.00900000000016,"due":87.40900000000016,"sponsored":false,"phase":"arrived","position":{"place":"foundry","x":580,"y":255},"method":"walk","arrivedAt":90.78600000000023,"farePaid":0}}};
+const saveKey='urban-might-district-opening-002',fare=1,tramInterval=14,tramTrip=5;
+const initialCoins=5,initialStock=.12,reservedBronze=.12,mechanicSpeed=105;
+const gearSpec={diameter:4,thickness:.45,bore:.7,teeth:10,toothFill:.72};
+const claspSpec={length:4,width:2,thickness:.7,shapeFactor:.65};
+const pivotSpec={length:5,width:4,thickness:.3,curvatureRise:0};
+const walkSpeed=136,interactionRadius=64;
+const locations=['market','yard','path','foundry'];
+const titles={market:'Market district',yard:'Tram yard',path:'Pedestrian link',foundry:'Foundry Square',tram:'On the tram'};
+const marketBench={x:135,y:255},stall={x:355,y:255},depot={x:620,y:255};
+const yardRepair={x:258,y:255},works={x:580,y:255};
+const platforms={yard:{x:480,y:330},foundry:{x:305,y:330}};
+const sizes={Human:12,Elf:12,Dwarf:10,Orc:12,Halfling:9,Gnome:9,Dragonkin:13,Goblin:8,Giantkin:20,Troll:17,Synth:12};
+const keyDirections={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',a:'left',d:'right',w:'up',s:'down'};
+const directions={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
+let game=null,paused=true,target=null,held=null,keyboard=null,status='',last=0,nextPaint=0,nextSave=0;
+
+function newGame(name,race){
+  return {schema:1,character:{name,race},time:0,place:'market',x:95,y:roadY,coins:initialCoins,
+    satchel:{equipped:false,open:false},cargo:[],journal:[],
+    market:{order:'offered',clasp:null,sale:false,nextSale:32,sales:0},
+    transit:{repairedAt:null,repairBy:null,pivot:null,queue:null,ride:null,fares:0,departures:0},
+    foundry:{stock:initialStock,orders:[],shift:null}};
+}
+
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function closeTo(place,point){return game.place===place&&distance(game,point)<interactionRadius;}
+function gearCount(){return currentOrder()?.gears.length??0;}
+function currentOrder(){return game.foundry.orders.at(-1);}
+function stamp(){return 'Day '+(1+Math.floor(game.time/90))+' · '+Math.floor(game.time%90)+' s';}
+function seconds(until){return Math.max(0,Math.ceil(until-game.time));}
+
+function record(action,text,extra={}){
+  game.journal.push({action,time:game.time,text,...extra});
+  status=text;
+}
+
+function coinChange(action,amount,text,extra={}){
+  game.coins+=amount;
+  record(action,text,{...extra,coins:amount});
+}
+
+function save(){
+  if(!game) return;
+  try{localStorage.setItem(saveKey,JSON.stringify(game));}
+  catch(_){status='Local save is unavailable. Export the run to keep a record.';}
+}
+
+function craft(batch,id,kind,dimensions,stock){
+  const part=componentCalc({...bronzeBatch,id:batch},kind,dimensions,80,3,60,.5,stock);
+  if(!part.withinTolerance) throw Error('The part failed inspection.');
+  return {...part,id};
+}
+const gearInput=craft('foundry-bronze','size-check',1,gearSpec,initialStock).input;
+
+function boardTime(side,after=game.time){
+  const first=game.transit.repairedAt+5+(side==='foundry'?7:0);
+  return first+Math.max(0,Math.floor((after-first)/tramInterval)+1)*tramInterval;
+}
+
+function repairTram(actor,part){
+  game.transit.repairedAt=game.time;
+  game.transit.repairBy=actor;
+  game.transit.pivot=part;
+  record('tram-repaired',actor==='player'?'Your bronze pivot restored tram service.':'The yard crew fitted a supplier’s pivot and restored tram service.',
+    {actor,part:part.id,source:part.source});
+  const departure=boardTime('yard',game.time+33);
+  game.foundry.shift={departure,due:departure+8.4,sponsored:false,phase:'waiting',position:{place:'yard',...platforms.yard},
+    method:null,arrivedAt:null,farePaid:0};
+  postOrder('shift',departure-3,departure+17,2);
+}
+
+function postOrder(kind,cutoff,pickup,quantity){
+  const foundry=game.foundry;
+  const order={kind,opened:game.time,cutoff,pickup,quantity,gears:[],assignment:null,source:null,
+    supplierAt:null,collected:null,missed:false,inspected:false,cost:0,stockAtOpen:foundry.stock};
+  foundry.orders.push(order);
+  if(kind==='shift') record('shift-order','Foundry Works needs two gears for the next shift.',{quantity});
+  if(kind==='repeat'){
+    const first=foundry.orders[0];
+    if(first.gears.some(gear=>gear.maker==='supplier')){
+      orderSupplier(order,game.time+14);
+      record('repeat-ordered','After the backorder, the customer reserved the next gear with the supplier.');
+    }else record('repeat-ordered',first.gears.some(gear=>gear.maker==='player')?
+      'The foreman remembers your gear and offers another commission.':'The foreman scheduled a repeat order with local staff.');
+  }
+  if(kind==='shortage') record('shortage-posted','A three-gear order arrived. The Parts Depot reserved a batch of bronze for Foundry Works.',
+    {quantity,stock:foundry.stock,required:gearInput*quantity});
+  return order;
+}
+
+function addGear(order,maker){
+  const outside=maker==='supplier',foundry=game.foundry;
+  const gear=craft(outside?'supplier-bronze':'foundry-bronze',
+    order.kind+'-gear-'+(order.gears.length+1),1,gearSpec,outside?initialStock:foundry.stock);
+  if(!outside) foundry.stock-=gear.input;
+  order.gears.push({...gear,maker,location:'foundry'});
+  if(outside) order.cost+=5;
+  record('gear-finished',maker==='player'?'Your bronze gear passed inspection.':
+    outside?'The supplier delivered a finished gear.':'Foundry Works cut a bronze gear.',
+    {order:order.kind,maker,item:gear.id,stock:foundry.stock});
+}
+
+function orderSupplier(order,arrival){
+  order.source='supplier';
+  order.supplierAt=arrival;
+  record('supplier-booked','The foundry booked finished gear from its supplier.',{order:order.kind,arrival});
+}
+
+function finishOrder(order){
+  order.collected=game.time;
+  for(const gear of order.gears) gear.location='customer';
+  record('order-collected',order.missed?'The customer returned for the backorder.':'The customer collected the order on time.',
+    {order:order.kind,items:order.gears.map(gear=>gear.id),cost:order.cost});
+}
+
+function advanceMarket(){
+  const m=game.market;
+  if(m.order==='offered'&&game.time>=26){
+    m.order='staff';
+    m.clasp=craft('market-bronze','market-clasp',6,claspSpec,.06);
+    record('market-work-filled','A market worker made the stall’s replacement clasp.',{actor:'staff',part:m.clasp.id});
+  }
+  if(!m.sale&&m.clasp&&game.time>=30){
+    m.sale=true;
+    record('market-opened','The stall opened with its repaired latch.');
+  }
+  if(m.sale&&game.time>=m.nextSale){
+    m.sales++;
+    m.nextSale+=22;
+    record('market-sale','A market customer bought a parcel.',{sale:m.sales});
+  }
+}
+
+function moveToward(point,end,step){
+  const span=distance(point,end);
+  if(span<=step){point.x=end.x;point.y=end.y;return true;}
+  point.x+=(end.x-point.x)*step/span;
+  point.y+=(end.y-point.y)*step/span;
+  return false;
+}
+
+function advanceShift(dt){
+  const f=game.foundry.shift;
+  if(!f||f.phase==='arrived') return;
+  if(f.phase==='waiting'&&game.time>=f.departure-3){
+    f.method=f.sponsored?'tram':'walk';
+    f.phase=f.sponsored?'queue':'walking';
+    record('commute-chosen',f.sponsored?'The mechanic queued with your prepaid fare.':'The mechanic walked. They had no tram fare.',
+      {method:f.method,due:f.due});
+  }
+  if(f.phase==='queue'&&game.time>=f.departure){
+    f.phase='riding';
+    f.farePaid=fare;
+    f.position.place='tram';
+    game.transit.fares+=fare;
+    record('mechanic-boarded','The mechanic boarded with your fare.',{fare});
+  }
+  if(f.phase==='riding'&&game.time>=f.departure+tramTrip){
+    f.phase='walking';
+    f.position={place:'foundry',...platforms.foundry};
+  }
+  if(f.phase!=='walking') return;
+  const p=f.position;
+  const destination=p.place==='foundry'?works:{x:width-15,y:roadY};
+  if(!moveToward(p,destination,mechanicSpeed*dt)) return;
+  if(p.place!=='foundry'){
+    f.position={place:p.place==='yard'?'path':'foundry',x:15,y:roadY};
+    return;
+  }
+  f.phase='arrived';
+  f.arrivedAt=game.time;
+  record('shift-arrival',f.arrivedAt<=f.due?'The mechanic clocked in on time.':'The mechanic arrived after the shift bell.',
+    {method:f.method,arrival:f.arrivedAt,due:f.due});
+}
+
+function advanceTransit(){
+  const t=game.transit;
+  if(t.repairedAt===null){
+    if(game.time>=46) repairTram('crew',craft('supplier-bronze','tram-pivot',3,pivotSpec,.08));
+    return;
+  }
+  const outbound=t.repairedAt+5+t.departures*tramInterval;
+  if(game.time>=outbound){
+    t.departures++;
+    record('tram-departed','A tram departed for Foundry Square.',{departure:t.departures});
+  }
+  if(t.queue&&(!closeTo(t.queue.from,platforms[t.queue.from])||!canBoard())){
+    record('tram-queue-left','You left the boarding queue.');
+    t.queue=null;
+  }
+  if(t.queue&&game.time>=t.queue.departure){
+    const {from,departure}=t.queue;
+    t.queue=null;
+    t.ride={to:from==='yard'?'foundry':'yard',arrives:departure+tramTrip};
+    game.place='tram';
+    target=null;
+    t.fares+=fare;
+    coinChange('tram-boarded',-fare,'You boarded the tram.',{from,cargo:game.cargo.map(item=>item.id)});
+  }
+  if(t.ride&&game.time>=t.ride.arrives){
+    const {to}=t.ride;
+    t.ride=null;
+    game.place=to;
+    Object.assign(game,platforms[to]);
+    record('tram-arrived','You stepped off at '+titles[to]+'.',{to});
+  }
+}
+
+function advanceOrders(){
+  const order=currentOrder(),shift=game.foundry.shift;
+  if(!order) return;
+  const now=game.time;
+  if(order.collected!==null){
+    if(now<order.collected+3) return;
+    if(order.kind==='shift') postOrder('repeat',now+23,now+32,1);
+    else if(order.kind==='repeat') postOrder('shortage',now+64,now+76,3);
+    return;
+  }
+  if(order.kind==='shift'&&now>=shift.due+1){
+    if(!order.gears.some(gear=>gear.maker==='clerk')) addGear(order,'clerk');
+    if(order.gears.length<2&&!order.source&&now>=shift.due+2){
+      if(shift.arrivedAt!==null&&shift.arrivedAt<=shift.due){
+        addGear(order,'mechanic');order.cost+=2;
+      }else orderSupplier(order,order.pickup+7);
+    }
+  }
+  if(order.kind==='repeat'&&!order.source&&!order.gears.length&&now>=order.cutoff){
+    addGear(order,'staff');order.cost+=2;
+  }
+  if(order.kind==='shortage'&&!order.source&&now>=order.cutoff) orderSupplier(order,now+8);
+  if(order.kind==='shortage'&&order.source==='local'&&now>=order.workReady&&order.gears.length<order.quantity){
+    while(order.gears.length<order.quantity) addGear(order,'staff');
+  }
+  if(order.source==='supplier'&&now>=order.supplierAt){
+    while(order.gears.length<order.quantity) addGear(order,'supplier');
+  }
+  if(now>=order.pickup&&!order.missed&&order.gears.length<order.quantity){
+    order.missed=true;
+    record('pickup-missed','The customer left without the full order.',{order:order.kind});
+  }
+  if(now>=order.pickup&&order.gears.length===order.quantity) finishOrder(order);
+}
+
+function placePlayer(place,x){
+  game.place=place;game.x=x;game.y=roadY;target=null;
+  record('district-crossed','You walked to '+titles[place]+'.',{place});
+}
+
+function walk(dt){
+  if(game.place==='tram') return;
+  const direction=directions[held||keyboard];
+  const radius=sizes[game.character.race],step=walkSpeed*dt;
+  if(direction){
+    game.x+=direction[0]*step;game.y+=direction[1]*step;
+  }else if(target&&moveToward(game,target,step)){
+    target=null;
+  }
+  const index=locations.indexOf(game.place);
+  const onRoad=Math.abs(game.y-roadY)<47;
+  if(onRoad&&game.x>=width-radius&&index<locations.length-1) placePlayer(locations[index+1],radius+8);
+  else if(onRoad&&game.x<=radius&&index>0) placePlayer(locations[index-1],width-radius-8);
+  game.x=Math.max(radius,Math.min(width-radius,game.x));
+  game.y=Math.max(radius,Math.min(height-radius,game.y));
+}
+
+function canBoard(){
+  return game.coins>=fare&&game.cargo.every(item=>item.packed)&&(!game.cargo.length||!game.satchel.open);
+}
+function atCounter(){return closeTo('foundry',works);}
+function ownsCargo(id){return game.cargo.some(item=>item.id===id);}
+function readyCargo(id){
+  return game.cargo.some(item=>item.id===id&&(!item.packed||game.satchel.open));
+}
+function takeCargo(item){game.cargo.push({...item,packed:false});}
+function removeCargo(id){game.cargo=game.cargo.filter(item=>item.id!==id);}
+
+function availableActions(){
+  const actions=[];
+  const t=game.transit,m=game.market,s=game.satchel,f=game.foundry,order=currentOrder();
+  const show=(id,label,perform,disabled=false)=>actions.push({id,label,perform,disabled});
+  if(game.place==='tram') return actions;
+  if(!s.equipped) show('equip','Equip satchel',()=>{s.equipped=true;record('satchel-equipped','You equipped your satchel.');});
+  if(s.equipped&&game.cargo.length){
+    show('flap',s.open?'Close satchel flap':'Open satchel flap',()=>{
+      s.open=!s.open;record('satchel-flap',s.open?'You opened the satchel.':'You closed the satchel.',{open:s.open});
+    });
+    if(s.open&&game.cargo.some(item=>!item.packed)) show('pack','Pack carried parts',()=>{
+      for(const item of game.cargo) item.packed=true;
+      record('cargo-packed','You packed the cargo.',{items:game.cargo.map(item=>item.id)});
+    });
+  }
+  if(closeTo('market',marketBench)){
+    if(m.order==='offered') show('market-clasp','Make stall clasp · earn 2 coins',()=>{
+      m.clasp=craft('market-bronze','market-clasp',6,claspSpec,.06);
+      m.order='player';
+      coinChange('market-work-filled',2,'You made the stall’s clasp and earned 2 coins.',{actor:'player',part:m.clasp.id});
+    });
+    if(t.repairedAt===null&&!ownsCargo('tram-pivot')) show('pivot','Make tram pivot plate',()=>{
+      const part=craft('market-bronze','tram-pivot',3,pivotSpec,.08);
+      takeCargo({id:part.id,name:'Bronze pivot plate',kg:part.mass,part});
+      record('pivot-made','You made the pivot. Bring it to the tram yard workshop.',{part:part.id});
+    });
+  }
+  if(closeTo('yard',yardRepair)&&t.repairedAt===null&&ownsCargo('tram-pivot')){
+    show('install','Fit pivot plate · earn 3 coins',()=>{
+      const part=game.cargo.find(item=>item.id==='tram-pivot').part;
+      removeCargo(part.id);
+      repairTram('player',part);
+      coinChange('yard-job-paid',3,'You earned 3 coins for restoring the tram.');
+    },!readyCargo('tram-pivot'));
+  }
+  if(closeTo('yard',platforms.yard)&&f.shift?.phase==='waiting'&&!f.shift.sponsored&&game.time<f.shift.departure-3){
+    show('sponsor','Sponsor mechanic’s fare · 1 coin',()=>{
+      f.shift.sponsored=true;
+      coinChange('fare-sponsored',-fare,'You paid for the mechanic’s next tram ride.');
+    },game.coins<fare+(t.queue?fare:0));
+  }
+  if(t.repairedAt!==null&&platforms[game.place]&&closeTo(game.place,platforms[game.place])){
+    if(t.queue) show('leave','Leave boarding queue',()=>{t.queue=null;record('tram-queue-left','You left the boarding queue.');});
+    else show('board','Board next tram · 1 coin',()=>{
+      t.queue={from:game.place,departure:boardTime(game.place)};
+      record('tram-queued','Stay by the platform until the tram departs.',{departure:t.queue.departure});
+    },!canBoard());
+  }
+  if(order?.kind==='shift'&&atCounter()&&game.time<f.shift.due&&!order.assignment){
+    show('cover','Cut the second gear · earn 2 coins',()=>{
+      order.assignment='player';
+      addGear(order,'player');order.cost+=2;
+      coinChange('shift-cover-paid',2,'You covered the gear order and earned 2 coins.');
+    });
+  }
+  if(order?.kind==='repeat'&&atCounter()&&order.collected===null){
+    if(!order.source&&!order.gears.length&&f.orders[0].assignment==='player'){
+      show('repeat','Cut the repeat gear · earn 3 coins',()=>{
+        order.assignment='player';
+        addGear(order,'player');order.cost+=3;
+        coinChange('repeat-paid',3,'The foreman paid you 3 coins for the repeat gear.');
+      });
+    }
+    if(order.source==='supplier'&&order.gears.length&&!order.inspected){
+      show('inspect','Inspect supplier gear · earn 1 coin',()=>{
+        if(!order.gears.every(gear=>gear.withinTolerance)) return;
+        order.inspected=true;order.cost++;
+        coinChange('repeat-inspected',1,'You inspected the reserved gear and earned 1 coin.');
+      });
+    }
+  }
+  if(order?.kind==='shortage'&&!order.source){
+    if(closeTo('market',depot)&&!ownsCargo('reserved-bronze')){
+      show('collect','Collect reserved bronze',()=>{
+        takeCargo({id:'reserved-bronze',name:'Foundry bronze bundle',kg:reservedBronze});
+        record('shortage-bronze-collected','You collected the reserved bronze.',{kg:reservedBronze});
+      });
+    }
+    if(atCounter()){
+      if(ownsCargo('reserved-bronze')) show('deliver','Deliver bronze · earn 2 coins',()=>{
+        removeCargo('reserved-bronze');f.stock+=reservedBronze;
+        order.source='local';order.workReady=game.time+4;order.cost=3;
+        coinChange('shortage-bronze-delivered',2,'You delivered bronze. Foundry Works is cutting the gears.',
+          {kg:reservedBronze,stock:f.stock});
+      },!readyCargo('reserved-bronze'));
+      show('supplier','Order finished gears from supplier',()=>orderSupplier(order,game.time+8));
+    }
+  }
+  if(closeTo('market',depot)&&order?.kind==='shortage'&&order.source==='supplier'&&ownsCargo('reserved-bronze')){
+    show('return','Return reserved bronze',()=>{
+      removeCargo('reserved-bronze');record('shortage-bronze-returned','You returned the unused bronze.');
+    },!readyCargo('reserved-bronze'));
+  }
+  if(closeTo('market',depot)&&t.repairedAt!==null&&t.repairBy==='crew'&&ownsCargo('tram-pivot')){
+    show('return-pivot','Leave spare pivot at the depot',()=>{
+      removeCargo('tram-pivot');record('pivot-stored','The Parts Depot took the spare pivot as stock.',{part:'tram-pivot'});
+    },!readyCargo('tram-pivot'));
+  }
+  return actions;
+}
+
+function audit(state){
+  const problems=[];
+  if(state?.schema!==1||!state.character||!Object.hasOwn(sizes,state.character.race)||
+      typeof state.character.name!=='string'||!state.character.name.trim()||state.character.name.length>24||
+      !Number.isFinite(state.time)||state.time<0||!Number.isFinite(state.x)||!Number.isFinite(state.y)||
+      state.x<0||state.x>width||state.y<0||state.y>height||
+      ![...locations,'tram'].includes(state.place)||!state.satchel||
+      !Array.isArray(state.journal)||!Array.isArray(state.cargo)||!state.market||!state.transit||
+      !Array.isArray(state.foundry?.orders)) return ['Invalid campaign state.'];
+  if(state.coins<0||state.coins!==initialCoins+state.journal.reduce((sum,event)=>sum+(event.coins??0),0))
+    problems.push('Player wallet does not balance.');
+  if(state.journal.some((event,i)=>!Number.isFinite(event.time)||event.time>state.time||
+      event.time<(state.journal[i-1]?.time??0)))
+    problems.push('The journal clock moved backward.');
+  const t=state.transit;
+  const playerRides=state.journal.filter(event=>event.action==='tram-boarded').length;
+  if(t.fares!==playerRides*fare+(state.foundry.shift?.farePaid??0)||
+      !!t.ride!==(state.place==='tram')||t.ride&&(t.ride.arrives<=state.time||!platforms[t.ride.to])||
+      t.queue&&(t.queue.from!==state.place||!platforms[t.queue.from]||t.queue.departure<=state.time))
+    problems.push('The tram fares, queue, or trip do not balance.');
+  const cargoIds=new Set(state.cargo.map(item=>item.id));
+  if(cargoIds.size!==state.cargo.length||state.cargo.some(item=>!['reserved-bronze','tram-pivot'].includes(item.id)||
+      !Number.isFinite(item.kg)||item.kg<=0||item.packed&&!state.satchel.equipped))
+    problems.push('Cargo is missing, duplicated, or improperly packed.');
+  if(state.journal.some(event=>event.action==='shortage-bronze-delivered')&&cargoIds.has('reserved-bronze'))
+    problems.push('Delivered bronze is still in the player’s cargo.');
+  let stock=initialStock;
+  const items=new Set();
+  for(const [index,order] of state.foundry.orders.entries()){
+    if(order.kind!==['shift','repeat','shortage'][index]||order.quantity!==[2,1,3][index]||
+        !Array.isArray(order.gears)||order.gears.length>order.quantity||
+        Math.abs(order.stockAtOpen-stock)>1e-9||
+        index>0&&state.foundry.orders[index-1].collected===null||
+        order.collected!==null&&(order.collected<order.pickup||order.gears.length!==order.quantity)){
+      problems.push('Foundry orders are out of sequence or incomplete.');
+      break;
+    }
+    if(order.kind==='shortage'&&order.source==='local') stock+=reservedBronze;
+    for(const gear of order.gears){
+      if(items.has(gear.id)||!gear.withinTolerance||!Number.isFinite(gear.input)||gear.input<=0||
+          gear.location!==(order.collected===null?'foundry':'customer'))
+        problems.push('A gear has invalid provenance or custody.');
+      if(gear.maker!=='supplier') stock-=gear.input;
+      items.add(gear.id);
+    }
+  }
+  if(!Number.isFinite(state.foundry.stock)||state.foundry.stock<0||Math.abs(stock-state.foundry.stock)>1e-9)
+    problems.push('The foundry bronze ledger does not balance.');
+  return problems;
+}
+
+function restore(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(saveKey));
+    if(saved&&!audit(saved).length) return saved;
+    if(saved) status='The saved run could not be loaded.';
+  }catch(_){status='The saved run could not be loaded.';}
+  return null;
+}
+
+function orderText(){
+  const order=currentOrder();
+  if(!order){
+    if(ownsCargo('tram-pivot')) return 'Bring the pivot plate to the yard workshop, just east of the market.';
+    return game.market.order==='offered'?
+      'The market workshop has two jobs. The stall needs a clasp and the tram yard needs a pivot plate.':
+      'The tram yard needs a pivot plate. Make one at the market workshop or let the yard crew source one.';
+  }
+  if(order.kind==='shortage'&&order.collected!==null)
+    return order.source==='local'?'The customer picked up three locally made gears.':
+      'The customer picked up three gears from the outside supplier.';
+  if(order.collected!==null) return 'The customer collected the '+(order.kind==='shift'?'shift':'repeat')+' order.';
+  if(order.missed) return 'Pickup missed. The supplier is bringing the outstanding gear.';
+  if(order.kind==='shift'){
+    const shift=game.foundry.shift;
+    return 'Foundry shift · '+gearCount()+'/2 gears · '+
+      (game.time<shift.due?'Shift bell in '+seconds(shift.due)+' s':'Pickup in '+seconds(order.pickup)+' s');
+  }
+  if(order.kind==='repeat') return (order.source==='supplier'?'Supplier reservation':'Repeat gear order')+
+    ' · pickup in '+seconds(order.pickup)+' s';
+  if(order.source==='supplier') return 'Outside gear order · pickup in '+seconds(order.pickup)+' s';
+  if(order.source==='local') return 'Bronze delivered · '+gearCount()+'/3 gears · pickup in '+seconds(order.pickup)+' s';
+  return 'Bronze shortage · depot pickup available · deliver within '+seconds(order.cutoff)+' s';
+}
+
+function travelText(){
+  const t=game.transit;
+  if(t.ride) return 'Arriving at '+titles[t.ride.to]+' in '+seconds(t.ride.arrives)+' s';
+  if(t.queue) return 'Queued · tram departs in '+seconds(t.queue.departure)+' s';
+  if(platforms[game.place]&&t.repairedAt!==null){
+    const cargo=game.cargo.length&&!canBoard()&&game.coins>=fare?' · Pack cargo and close the flap to board.':'';
+    return 'Next tram in '+seconds(boardTime(game.place))+' s'+cargo;
+  }
+  if(game.place==='path') return 'West to the tram yard · East to Foundry Square';
+  return 'Tap the map or use the directional controls.';
+}
+
+function deliveryOrder(){
+  const order=currentOrder();
+  return order?.kind==='shortage'?order:null;
+}
+
+function deliveryCargo(){
+  return game.cargo.find(item=>item.id==='reserved-bronze');
+}
+
+function routeSeconds(point,destination){
+  return distance(point,destination)/walkSpeed;
+}
+
+function counterSeconds(point){
+  return distance(point,works)<interactionRadius?0:routeSeconds(point,works);
+}
+
+function deliveryEstimates(cargo){
+  const radius=sizes[game.character.race];
+  const entry={x:radius+8,y:roadY};
+  const eastEdge={x:width-radius,y:roadY};
+  const across=routeSeconds(entry,eastEdge);
+  const ride=game.transit.ride;
+  const packed=cargo.packed;
+  const handoff=packed&&!game.satchel.open?2:1;
+  if(ride){
+    const remaining=ride.arrives-game.time;
+    return ride.to==='foundry'?{aboard:remaining+counterSeconds(platforms.foundry)+handoff}:
+      {aboard:remaining+routeSeconds(platforms.yard,eastEdge)+across+counterSeconds(entry)+handoff};
+  }
+
+  let foot=counterSeconds(game),toYard=null;
+  if(game.place!=='foundry'){
+    foot=routeSeconds(game,eastEdge)+counterSeconds(entry);
+    if(game.place==='market'){
+      foot+=across*2;
+      toYard=routeSeconds(game,eastEdge)+routeSeconds(entry,platforms.yard);
+    }
+    if(game.place==='yard'){
+      foot+=across;
+      toYard=closeTo('yard',platforms.yard)?0:routeSeconds(game,platforms.yard);
+    }
+  }
+  const estimates={foot:foot+handoff};
+  if(toYard===null) return estimates;
+  if(game.transit.repairedAt===null) return {...estimates,blocked:'service suspended'};
+  if(game.coins<fare) return {...estimates,blocked:'1 coin needed'};
+
+  const loose=game.cargo.some(item=>!item.packed);
+  const prep=(game.satchel.equipped?0:1)+(loose?(game.satchel.open?0:1)+2:game.satchel.open?1:0);
+  const departure=game.transit.queue?.departure??boardTime('yard',game.time+toYard+prep);
+  return {...estimates,tram:departure-game.time+tramTrip+counterSeconds(platforms.foundry)+2,
+    prep:prep>0};
+}
+
+function renderDeliveryGuide(){
+  const order=deliveryOrder();
+  const cargo=deliveryCargo();
+  const guide=$('deliveryGuide');
+  guide.hidden=!order||!!order.source&&!cargo;
+  if(guide.hidden) return;
+  const title=$('deliveryDeadline'),walk=$('walkEstimate'),tram=$('tramEstimate'),hint=$('deliveryHint');
+  walk.hidden=true;tram.hidden=true;
+  if(order.source==='supplier'){
+    title.textContent='Delivery closed';
+    title.dataset.timing='late';
+    hint.textContent='Return the unused bronze to the Parts Depot.';
+    return;
+  }
+  const remaining=order.cutoff-game.time;
+  title.textContent='Deliver bronze · '+(remaining<1?'<1':Math.ceil(remaining))+' s left';
+  title.dataset.timing=remaining<8?'late':'';
+  if(!cargo){
+    hint.textContent=game.place==='market'?'Collect the reserved bronze at the Parts Depot.':'Go west to the Parts Depot.';
+    return;
+  }
+  const estimates=deliveryEstimates(cargo);
+  const showEstimate=(element,label,duration)=>{
+    const slack=remaining-duration;
+    const timing=slack<=0?'late':slack<3?'tight':'on-time';
+    const verdict={late:'too late',tight:'tight','on-time':'in time'}[timing];
+    element.textContent=label+' ≈ '+Math.ceil(duration)+' s · '+verdict;
+    element.dataset.timing=timing;
+    element.hidden=false;
+  };
+  if(estimates.aboard!==undefined){
+    showEstimate(tram,'Current route',estimates.aboard);
+  }else{
+    showEstimate(walk,game.place==='foundry'?'To counter':'Footpath',estimates.foot);
+    if(estimates.tram!==undefined) showEstimate(tram,'Tram · 1 coin',estimates.tram);
+    if(estimates.blocked){
+      tram.hidden=false;
+      tram.dataset.timing='';
+      tram.textContent='Tram · '+estimates.blocked;
+    }
+  }
+  hint.textContent=game.place==='foundry'&&cargo.packed&&!game.satchel.open?
+    'Open the satchel at the Foundry Works counter.':
+    estimates.prep?'Pack your cargo and close the flap to board. Estimates include the tram wait.':
+    game.place==='foundry'?'Tap the marked counter to reach the handoff.':'Estimates are to the Foundry Works counter.';
+}
+
+function deliveryWaypoint(){
+  const order=deliveryOrder(),cargo=deliveryCargo();
+  if(!order||game.place==='tram'||order.source==='local'||order.source==='supplier'&&!cargo) return null;
+  const toFoundry=!!cargo&&!order.source;
+  const destination=toFoundry?'foundry':'market';
+  if(game.place===destination) return {point:toFoundry?works:depot,label:toFoundry?'HANDOFF':'BRONZE'};
+  const east=toFoundry;
+  return {point:{x:east?width-1:1,y:roadY},label:east?'FOUNDRY →':'← DEPOT',edge:true};
+}
+
+function markDeliveryWaypoint(){
+  const waypoint=deliveryWaypoint();
+  if(!waypoint) return;
+  const {point,label,edge}=waypoint;
+  if(edge){
+    const left=point.x<width/2;
+    block(left?0:width-131,266,131,31,'#243130');
+    mark(label,left?10:width-121,287,'#ffd38b');
+    return;
+  }
+  gfx.strokeStyle='#ffd38b';gfx.lineWidth=3;gfx.beginPath();gfx.arc(point.x,point.y,23,0,Math.PI*2);gfx.stroke();
+  mark(label,point.x-37,point.y+47,'#ffd38b');
+}
+
+function paint(){
+  $('setup').hidden=!!game;
+  $('play').hidden=!game;
+  if(!game){$('hud').textContent=status;return;}
+  $('hud').textContent=game.character.name+' · '+stamp()+' · '+game.coins+' coins';
+  $('place').textContent=titles[game.place];
+  $('contract').textContent=orderText();
+  $('status').textContent=status;
+  $('travel').textContent=paused?'Time is paused. Tap Resume to continue.':travelText();
+  $('pause').textContent=paused?'Resume':'Pause';
+  renderDeliveryGuide();
+  const container=$('actions'),actions=paused?[]:availableActions();
+  const signature=JSON.stringify(actions.map(({id,label,disabled})=>[id,label,disabled]));
+  if(container.dataset.actions!==signature){
+    container.dataset.actions=signature;
+    container.replaceChildren();
+    for(const action of actions){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.action=action.id;
+      button.textContent=action.label;
+      button.disabled=action.disabled;
+      button.onclick=()=>{
+        const live=availableActions().find(candidate=>candidate.id===action.id);
+        if(!live||live.disabled) return;
+        try{live.perform();save();}
+        catch(error){status=error.message;}
+        paint();
+      };
+      container.append(button);
+    }
+  }
+  const inventory=$('inventory');
+  const load=game.cargo.filter(item=>item.packed).reduce((sum,item)=>sum+item.kg,0);
+  const items=[game.satchel.equipped?'Satchel '+(game.satchel.open?'open':'closed')+' · '+(load*1000).toFixed(1)+' g packed':'Satchel in inventory',
+    ...game.cargo.map(item=>item.name+' · '+(item.packed?'packed':'carried')),
+    'Foundry bronze stock · '+(game.foundry.stock*1000).toFixed(1)+' g'];
+  if(inventory.dataset.items!==items.join('\n')){
+    inventory.dataset.items=items.join('\n');
+    inventory.replaceChildren(...items.map(listItem));
+  }
+  const journal=$('ledger');
+  if(journal.dataset.entries!==String(game.journal.length)){
+    journal.dataset.entries=String(game.journal.length);
+    journal.replaceChildren(...game.journal.slice(-20).reverse().map(e=>listItem(
+      'Day '+(1+Math.floor(e.time/90))+' · '+Math.floor(e.time%90)+' s · '+e.text)));
+  }
+}
+
+function listItem(text){
+  const item=document.createElement('li');
+  item.textContent=text;
+  return item;
+}
+
+function block(x,y,w,h,color){
+  gfx.fillStyle=color;gfx.fillRect(x,y,w,h);
+}
+function mark(text,x,y,color='#f1e6ce'){
+  gfx.fillStyle=color;gfx.font='bold 16px system-ui';gfx.fillText(text,x,y);
+}
+function building(point,label,color){
+  block(point.x-66,point.y-112,132,87,color);
+  mark(label,point.x-60,point.y-66);
+}
+function circle(x,y,r,color){
+  gfx.fillStyle=color;gfx.beginPath();gfx.arc(x,y,r,0,Math.PI*2);gfx.fill();
+}
+function draw(){
+  if(!game) return;
+  const place=game.place;
+  block(0,0,width,height,'#29393e');
+  block(0,202,width,98,'#455252');
+  block(0,roadY,width,2,'#657471');
+  if(place==='market'){
+    building(marketBench,'WORKSHOP','#4e5e4a');
+    building(stall,'MARKET STALL','#695c44');
+    building(depot,'PARTS DEPOT','#435866');
+    circle(stall.x+14,stall.y-14,9,'#85bfec');
+    mark('TRAM YARD →',607,324);
+  }else if(place==='yard'||place==='foundry'){
+    const foundry=place==='foundry',platform=platforms[place];
+    building(foundry?works:yardRepair,foundry?'FOUNDRY WORKS':'YARD WORKSHOP','#576154');
+    block(0,349,width,5,'#9d9080');block(0,371,width,5,'#9d9080');
+    block(platform.x-78,310,156,32,'#736a5d');
+    mark('TRAM PLATFORM',platform.x-76,402);
+    circle((foundry?works:yardRepair).x+27,229,9,'#85bfec');
+    mark(foundry?'← FOOTPATH':'← MARKET',18,198);
+    if(!foundry) mark('FOOTPATH →',620,198);
+  }else if(place==='path'){
+    block(113,108,524,71,'#435e53');block(113,320,524,55,'#435e53');
+    mark('← TRAM YARD',20,198);mark('FOUNDRY SQUARE →',539,198);
+  }else{
+    block(88,124,574,172,'#58635f');
+    for(const x of [122,287,452]) block(x,151,137,50,'#78959a');
+    mark('IN TRANSIT',319,274);
+  }
+  markDeliveryWaypoint();
+  const mechanic=game.foundry.shift;
+  if(mechanic?.position.place===place){
+    const transit=place==='tram',{x,y}=mechanic.position;
+    circle(transit?296:x,transit?239:y,9,'#85bfec');
+    mark('Mechanic',transit?310:x+13,transit?242:y-10);
+  }
+  circle(place==='tram'?375:game.x,place==='tram'?250:game.y,sizes[game.character.race],'#fff9eb');
+}
+
+$('setup').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('characterName').value.trim(),race=$('characterRace').value;
+  if(!name||!Object.hasOwn(sizes,race)) return;
+  game=newGame(name,race);
+  paused=false;last=0;
+  target=null;held=null;keyboard=null;nextSave=0;nextPaint=0;
+  record('character-created','You arrived in the market district. Work is posted at the workshop.');
+  paint();save();
+};
+$('pause').onclick=()=>{
+  if(!game) return;
+  paused=!paused;
+  held=null;keyboard=null;target=null;last=0;
+  if(paused) save();
+  paint();
+};
+$('restart').onclick=()=>{
+  if(!confirm('Replace this local campaign with a new character? Export it first if you want to keep a record.')) return;
+  game=null;target=null;held=null;keyboard=null;status='';
+  try{localStorage.removeItem(saveKey);}catch(_){}
+  $('actions').dataset.actions='';
+  $('ledger').dataset.entries='';
+  paint();
+};
+$('export').onclick=()=>{
+  if(!game) return;
+  const payload={build:'Urban Might · The District Opening 002',...game,audit:audit(game)};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='urban-might-district-opening-002.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+
+field.addEventListener('pointerdown',e=>{
+  if(!game||paused||game.place==='tram') return;
+  const r=field.getBoundingClientRect();
+  const tap={x:(e.clientX-r.left)*width/r.width,y:(e.clientY-r.top)*height/r.height};
+  const waypoint=deliveryWaypoint();
+  const edgeTap=waypoint?.edge&&Math.abs(tap.x-waypoint.point.x)<79&&Math.abs(tap.y-roadY)<46;
+  const counterTap=waypoint&&!waypoint.edge&&distance(tap,waypoint.point)<54;
+  target=edgeTap||counterTap?waypoint.point:tap;
+});
+for(const button of $('pad').querySelectorAll('[data-direction]')){
+  button.addEventListener('pointerdown',e=>{
+    if(!game||paused) return;
+    e.preventDefault();
+    button.setPointerCapture(e.pointerId);
+    held=button.dataset.direction;target=null;
+  });
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])
+    button.addEventListener(event,()=>{held=null;});
+}
+window.addEventListener('keydown',e=>{
+  if(game&&!paused&&Object.hasOwn(keyDirections,e.key)&&!['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)){
+    e.preventDefault();keyboard=keyDirections[e.key];target=null;
+  }
+});
+window.addEventListener('keyup',e=>{if(keyDirections[e.key]===keyboard) keyboard=null;});
+window.addEventListener('blur',()=>{held=null;keyboard=null;});
+window.addEventListener('pagehide',save);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&game){
+    paused=true;held=null;keyboard=null;target=null;
+    save();paint();
+  }
+  last=0;
+});
+
+function tick(time){
+  const gap=last?(time-last)/1000:0;
+  const dt=gap>.5?0:Math.min(.05,Math.max(0,gap));
+  last=time;
+  if(game&&!paused&&!document.hidden){
+    game.time+=dt;
+    walk(dt);
+    advanceMarket();
+    advanceTransit();
+    advanceShift(dt);
+    advanceOrders();
+    if(game.time>=nextPaint){paint();nextPaint=game.time+.12;}
+    if(game.time>=nextSave){save();nextSave=game.time+.5;}
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+game=restore();
+if(!game&&!audit(recoveryCheckpoint).length) game=recoveryCheckpoint;
+if(game){
+  status=game===recoveryCheckpoint?'Your Dragonkin is at the Parts Depot. Resume to collect the reserved bronze.':'Your saved run is ready to resume.';
+  draw();
+}
+paint();
+requestAnimationFrame(tick);
+
+</script></body></html>
